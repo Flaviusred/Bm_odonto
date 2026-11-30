@@ -70,7 +70,21 @@ function exchangeRefreshToken(refreshToken) {
 }
 
 async function getAccessToken() {
-  // 1. Variável de ambiente FIREBASE_TOKEN (CI) ou argumento --token
+  // 0. Conta de serviço (recomendado): GOOGLE_APPLICATION_CREDENTIALS aponta para a chave JSON.
+  //    No GitHub Actions, o passo google-github-actions/auth define essa variável.
+  if (process.env.GOOGLE_APPLICATION_CREDENTIALS) {
+    console.log('Usando conta de serviço (GOOGLE_APPLICATION_CREDENTIALS)...');
+    const { GoogleAuth } = require('google-auth-library');
+    const auth = new GoogleAuth({
+      scopes: ['https://www.googleapis.com/auth/cloud-platform', 'https://www.googleapis.com/auth/firebase'],
+    });
+    const client = await auth.getClient();
+    const { token } = await client.getAccessToken();
+    if (!token) throw new Error('Não foi possível obter token da conta de serviço.');
+    return token;
+  }
+
+  // 1. Variável de ambiente FIREBASE_TOKEN (CI, método antigo) ou argumento --token
   const args = process.argv.slice(2);
   const tokenArg = args.indexOf('--token');
   const ciToken = tokenArg !== -1 ? args[tokenArg + 1] : process.env.FIREBASE_TOKEN;
@@ -91,7 +105,7 @@ async function getAccessToken() {
     }
   }
 
-  throw new Error('Nenhum token encontrado. Use FIREBASE_TOKEN env var ou firebase login.');
+  throw new Error('Nenhuma credencial encontrada. Use GOOGLE_APPLICATION_CREDENTIALS (conta de serviço), FIREBASE_TOKEN ou firebase login.');
 }
 
 async function main() {
