@@ -203,8 +203,29 @@ setInterval(() => {
 const DEBUG_LOG_DIR = path.join(process.cwd(), 'tmp');
 const DEBUG_LOG_PATH = path.join(DEBUG_LOG_DIR, 'email-debug.log');
 try { if (!fs.existsSync(DEBUG_LOG_DIR)) fs.mkdirSync(DEBUG_LOG_DIR, { recursive: true }); } catch (e) {}
+// LGPD: mascaramento de dados pessoais em logs. "fulano@gmail.com" -> "fu***@gmail.com";
+// CPF/matrícula "39053344705" -> "***705".
+const maskEmail = (value: unknown) => String(value ?? '')
+  // remove o nome em "Fulano da Silva <fulano@x.com>"
+  .replace(/[^<>,]*<([^>]+)>/g, '<$1>')
+  .replace(
+    /([A-Za-z0-9._%+-]{1,2})[A-Za-z0-9._%+-]*@([A-Za-z0-9.-]+)/g,
+    (_m, start, domain) => `${start}***@${domain}`
+  );
+const maskId = (value: unknown) => {
+  const digits = String(value ?? '').replace(/\D/g, '');
+  return digits ? `***${digits.slice(-3)}` : '';
+};
+
+const DEBUG_LOG_MAX_BYTES = 5 * 1024 * 1024;
 const appendDebugLog = (line: string) => {
-  try { fs.appendFileSync(DEBUG_LOG_PATH, `${new Date().toISOString()} ${line}\n`); } catch (e) { /* ignore */ }
+  try {
+    // Renova o arquivo ao passar de 5 MB (mantém só o anterior em .1), para não crescer sem limite.
+    if (fs.existsSync(DEBUG_LOG_PATH) && fs.statSync(DEBUG_LOG_PATH).size > DEBUG_LOG_MAX_BYTES) {
+      fs.renameSync(DEBUG_LOG_PATH, `${DEBUG_LOG_PATH}.1`);
+    }
+    fs.appendFileSync(DEBUG_LOG_PATH, `${new Date().toISOString()} ${line}\n`);
+  } catch (e) { /* ignore */ }
 };
 
 // Monitor events (email sends, cbmpb requests). Attempts to write to Firestore
@@ -273,7 +294,7 @@ app.use((req: any, res: any, next: any) => {
     if (res.statusCode >= 400 && body && typeof body === 'object' && !Array.isArray(body)) {
       const { details, body: rawBody, ...safe } = body;
       if (details !== undefined || rawBody !== undefined) {
-        console.error(`[${req.method} ${req.path}] ${res.statusCode}:`, details ?? '', rawBody ? String(rawBody).slice(0, 500) : '');
+        console.error(`[${req.method} ${req.path}] ${res.statusCode}:`, maskEmail(details ?? ''), rawBody ? `(corpo de ${String(rawBody).length} bytes não registrado)` : '');
       }
       return originalJson(safe);
     }
@@ -1337,8 +1358,8 @@ app.post("/api/send-email", requireAuth, async (req: any, res: any) => {
   if (isRateLimited(`send-email:${requesterUid}`, isStaffRequester ? 200 : 20, 60 * 60 * 1000)) {
     return res.status(429).json({ error: 'Limite de envio de e-mails atingido. Tente novamente mais tarde.' });
   }
-  console.log(`/api/send-email called -> to=${to} html=${!!html} text=${!!text} subject=${subject}`);
-  appendDebugLog(`/api/send-email called -> to=${to} html=${!!html} text=${!!text} subject=${subject}`);
+  console.log(`/api/send-email called -> to=${maskEmail(to)} html=${!!html} text=${!!text}`);
+  appendDebugLog(`/api/send-email called -> to=${maskEmail(to)} html=${!!html} text=${!!text}`);
   try {
     const useRaw = !!req.body?.raw;
     const info = useRaw ? await sendRawEmail(to, subject, text, html) : await sendEmail(to, subject, text, html);
@@ -1400,8 +1421,8 @@ app.post('/api/forgot-password', async (req, res) => {
   const normalizedEmail = String(email || '').trim().toLowerCase();
   const normalizedCpf = normalizeCpf(cpf);
 
-  console.log(`/api/forgot-password -> email=${normalizedEmail}`);
-  appendDebugLog(`/api/forgot-password -> email=${normalizedEmail}`);
+  console.log(`/api/forgot-password -> email=${maskEmail(normalizedEmail)}`);
+  appendDebugLog(`/api/forgot-password -> email=${maskEmail(normalizedEmail)}`);
 
   if (!normalizedEmail || !normalizedCpf) {
     return res.status(400).json({ error: 'email e cpf são obrigatórios' });
@@ -1414,7 +1435,7 @@ app.post('/api/forgot-password', async (req, res) => {
   try {
     const targetUser = await findPasswordResetTarget(normalizedEmail, normalizedCpf);
     if (!targetUser) {
-      appendDebugLog(`/api/forgot-password: nenhuma conta compatível para ${normalizedEmail}`);
+      appendDebugLog(`/api/forgot-password: nenhuma conta compatível para ${maskEmail(normalizedEmail)}`);
       return res.json({ status: 'ok' });
     }
 
@@ -1783,8 +1804,6 @@ app.get("/api/cbmpb/:identifier", requireAuth, requireRole('admin', 'attendant',
     token = token.replace(/^Bearer\s+/i, '');
   }
   
-  // Log mascarado para conferência (apenas no console do servidor)
-  console.log(`Token detectado (Tamanho: ${token.length}): ${token.substring(0, 10)}...${token.substring(token.length - 10)}`);
 
   try {
     // CBMPB_BASE_URL deve ser configurado como variável de ambiente com a URL base da API interna
@@ -1797,7 +1816,7 @@ app.get("/api/cbmpb/:identifier", requireAuth, requireRole('admin', 'attendant',
     }
     const appOrigin = (process.env.APP_ORIGIN || '').replace(/\/$/, '') || `http://localhost:${PORT}`;
     const url = `${cbmpbBase}/api/v1/pbsaude/servidor/${identifier}`;
-    console.log(`Buscando em: ${url}`);
+    console.log(`CBMPB: consultando servidor ${maskId(identifier)}`);
     
     const response = await fetch(url, {
       headers: {
@@ -1814,11 +1833,10 @@ app.get("/api/cbmpb/:identifier", requireAuth, requireRole('admin', 'attendant',
     });
     
     const responseText = await response.text();
-    console.log(`Status: ${response.status}`);
-    console.log(`Headers: ${JSON.stringify(Object.fromEntries(response.headers.entries()))}`);
-    console.log(`Body: ${responseText}`);
+    // Não registra o corpo da resposta: contém nome, CPF e dados de dependentes.
+    console.log(`CBMPB: status ${response.status}, ${responseText ? responseText.length : 0} bytes`);
     try {
-      await monitorEvent('cbmpb_request', { identifier, url, status: response.status, responseLength: responseText ? responseText.length : 0 });
+      await monitorEvent('cbmpb_request', { identifier: maskId(identifier), status: response.status, responseLength: responseText ? responseText.length : 0 });
     } catch (monErr) { appendDebugLog(`monitorEvent cbmpb_request failed: ${monErr instanceof Error ? monErr.message : String(monErr)}`); }
     
     // Status 203 com corpo vazio geralmente indica problema de permissão ou token inválido na API Bravo
@@ -1831,7 +1849,7 @@ app.get("/api/cbmpb/:identifier", requireAuth, requireRole('admin', 'attendant',
 
     if (!response.ok) {
         // O corpo da resposta da API externa vai só para o log, não para o navegador.
-        console.error(`CBMPB respondeu ${response.status}: ${String(responseText || '').slice(0, 500)}`);
+        console.error(`CBMPB respondeu ${response.status} (${String(responseText || '').length} bytes; conteúdo não registrado).`);
         return res.status(response.status).json({ error: `A consulta ao CBMPB falhou (código ${response.status}). Tente novamente.` });
     }
     
@@ -1848,7 +1866,7 @@ app.get("/api/cbmpb/:identifier", requireAuth, requireRole('admin', 'attendant',
     }
   } catch (error) {
     console.error("Proxy error:", error);
-    try { await monitorEvent('cbmpb_error', { identifier, error: error instanceof Error ? error.message : String(error) }); } catch (e) {}
+    try { await monitorEvent('cbmpb_error', { identifier: maskId(identifier), error: error instanceof Error ? error.message : String(error) }); } catch (e) {}
     res.status(500).json({ error: "Internal server error", details: error instanceof Error ? error.message : String(error) });
   }
 });
@@ -2018,7 +2036,7 @@ const sendViaBrevo = async (from: string, to: string, subject: string, html?: st
   });
   const data = await res.json() as any;
   if (!res.ok) throw new Error(`Brevo API error ${res.status}: ${data.message || res.statusText}`);
-  console.log(`Email sent via Brevo to ${to} (messageId=${data.messageId})`);
+  console.log(`Email sent via Brevo to ${maskEmail(to)} (messageId=${data.messageId})`);
   return data;
 };
 
@@ -2039,7 +2057,7 @@ const sendViaResend = async (from: string, to: string, subject: string, html?: s
   });
   const data = await res.json() as any;
   if (!res.ok) throw new Error(`Resend API error ${res.status}: ${data.message || res.statusText}`);
-  console.log(`Email sent via Resend to ${to} (id=${data.id})`);
+  console.log(`Email sent via Resend to ${maskEmail(to)} (id=${data.id})`);
   return data;
 };
 
@@ -2211,7 +2229,7 @@ const sendEmail = async (to: string, subject: string, text?: string, html?: stri
     
       // Debugging: log header detection results (avoid dumping full html)
       try {
-        const dbgLine = `sendEmail: to=${to} htmlPresent=${!!html} htmlLength=${html ? html.length : 0} containsHeader=${containsHeader(html || '')} finalHtmlLength=${finalHtml ? finalHtml.length : 0}`;
+        const dbgLine = `sendEmail: to=${maskEmail(to)} htmlPresent=${!!html} htmlLength=${html ? html.length : 0} containsHeader=${containsHeader(html || '')} finalHtmlLength=${finalHtml ? finalHtml.length : 0}`;
         console.log(dbgLine);
         appendDebugLog(dbgLine);
       } catch (dbgErr) { console.warn('sendEmail debug log error', dbgErr); }
@@ -2261,7 +2279,7 @@ const sendEmail = async (to: string, subject: string, text?: string, html?: stri
 
     // Debugging: log mailOptions html snippet and attachments
     try {
-      const mailDbg = `mailOptions debug: to=${to} attachments=${attachments.length} htmlStartsWith=${(mailOptions.html || '').slice(0,120).replace(/\n/g,' ')}...`;
+      const mailDbg = `mailOptions debug: to=${maskEmail(to)} attachments=${attachments.length} htmlLength=${(mailOptions.html || '').length}`;
       console.log(mailDbg);
       appendDebugLog(mailDbg);
     } catch (dbg) { console.warn('mailOptions debug error', dbg); }
@@ -2272,9 +2290,9 @@ const sendEmail = async (to: string, subject: string, text?: string, html?: stri
     if (accepted.length === 0 || rejected.length > 0) {
       throw new Error(`SMTP accepted=${accepted.length} rejected=${rejected.length}`);
     }
-    console.log(`Email sent to ${to} (id=${(info as any).messageId})`);
+    console.log(`Email sent to ${maskEmail(to)} (id=${(info as any).messageId})`);
     try {
-      await monitorEvent('email_sent', { to, messageId: (info as any)?.messageId, accepted: (info as any)?.accepted, rejected: (info as any)?.rejected, provider });
+      await monitorEvent('email_sent', { to: maskEmail(to), messageId: (info as any)?.messageId, accepted: (info as any)?.accepted, rejected: (info as any)?.rejected, provider });
     } catch (monErr) {
       console.warn('monitorEvent email_sent failed', monErr);
       try { appendDebugLog(`monitorEvent email_sent failed: ${monErr instanceof Error ? monErr.message : String(monErr)}`); } catch (e) {}
@@ -2283,7 +2301,7 @@ const sendEmail = async (to: string, subject: string, text?: string, html?: stri
   } catch (error) {
     console.error("Error sending email:", error);
     try {
-      await monitorEvent('email_error', { to, error: error instanceof Error ? error.message : String(error) });
+      await monitorEvent('email_error', { to: maskEmail(to), error: error instanceof Error ? error.message : String(error) });
     } catch (monErr) { /* ignore */ }
     throw error;
   }
@@ -2358,7 +2376,7 @@ const sendRawEmail = async (to: string, subject: string, text?: string, html?: s
 
   // Debugging: log header detection results (avoid dumping full html)
   try {
-    console.log(`sendRawEmail: to=${to} htmlPresent=${!!html} htmlLength=${html ? html.length : 0} containsHeader=${rawContainsHeader(html || '')} finalHtmlLength=${finalHtml ? finalHtml.length : 0}`);
+    console.log(`sendRawEmail: to=${maskEmail(to)} htmlPresent=${!!html} htmlLength=${html ? html.length : 0} containsHeader=${rawContainsHeader(html || '')} finalHtmlLength=${finalHtml ? finalHtml.length : 0}`);
   } catch (dbgErr) { console.warn('sendRawEmail debug log error', dbgErr); }
 
   const plain = text || (finalHtml ? finalHtml.replace(/<[^>]+>/g,' ').replace(/&nbsp;/g,' ') : '');
@@ -2430,7 +2448,7 @@ const sendRawEmail = async (to: string, subject: string, text?: string, html?: s
   const rawMessage = rawLines.join('\r\n');
 
   try {
-    const rawDbg = `raw email: to=${to} htmlPresent=${!!html} containsHeader=${rawContainsHeader(html || '')} rawSize=${rawMessage.length}`;
+    const rawDbg = `raw email: to=${maskEmail(to)} htmlPresent=${!!html} containsHeader=${rawContainsHeader(html || '')} rawSize=${rawMessage.length}`;
     console.log(rawDbg);
     appendDebugLog(rawDbg);
     const info = await transporter.sendMail({ envelope: { from: fromAddress, to }, raw: rawMessage, ...(replyTo ? { replyTo } : {}) });
@@ -2439,16 +2457,16 @@ const sendRawEmail = async (to: string, subject: string, text?: string, html?: s
     if (accepted.length === 0 || rejected.length > 0) {
       throw new Error(`SMTP accepted=${accepted.length} rejected=${rejected.length} (raw)`);
     }
-    console.log(`Raw email sent to ${to} (id=${(info as any)?.messageId})`);
-    appendDebugLog(`Raw email sent to ${to} id=${(info as any)?.messageId}`);
+    console.log(`Raw email sent to ${maskEmail(to)} (id=${(info as any)?.messageId})`);
+    appendDebugLog(`Raw email sent to ${maskEmail(to)} id=${(info as any)?.messageId}`);
     try {
-      await monitorEvent('email_sent', { to, messageId: (info as any)?.messageId, provider, raw: true, accepted: (info as any)?.accepted, rejected: (info as any)?.rejected });
+      await monitorEvent('email_sent', { to: maskEmail(to), messageId: (info as any)?.messageId, provider, raw: true, accepted: (info as any)?.accepted, rejected: (info as any)?.rejected });
     } catch (monErr) { appendDebugLog(`monitorEvent raw email_sent failed: ${monErr instanceof Error ? monErr.message : String(monErr)}`); }
     return info;
   } catch (err) {
     console.error('Error sending raw email:', err);
-    appendDebugLog(`Raw send error to=${to} err=${err instanceof Error ? err.message : String(err)}`);
-    try { await monitorEvent('email_error', { to, error: err instanceof Error ? err.message : String(err), raw: true }); } catch (monErr) {}
+    appendDebugLog(`Raw send error to=${maskEmail(to)} err=${err instanceof Error ? err.message : String(err)}`);
+    try { await monitorEvent('email_error', { to: maskEmail(to), error: err instanceof Error ? err.message : String(err), raw: true }); } catch (monErr) {}
     throw err;
   }
 };
