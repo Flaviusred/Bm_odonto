@@ -20,6 +20,7 @@
     "avisos:diagnostico": "tsx scripts/diagnostico-avisos.ts",
     "dentistas:simular": "tsx scripts/vincular-dentistas.ts",
     "dentistas:vincular": "tsx scripts/vincular-dentistas.ts --apply",
+    "dentistas:mesclar": "tsx scripts/mesclar-dentistas.ts",
     "cleanup:empty-users:dry": "tsx scripts/cleanup-empty-user-docs.ts",
     "cleanup:empty-users:apply": "tsx scripts/cleanup-empty-user-docs.ts --apply",
     "senhas:simular": "tsx scripts/remove-plaintext-passwords.ts",
