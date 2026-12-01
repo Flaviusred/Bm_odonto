@@ -44,6 +44,8 @@ const people = [
 const ensureAuthUser = async (p: (typeof people)[number]) => {
   try {
     await auth.getUser(p.uid);
+    // Já existe: restaura a senha padrão (testes anteriores podem tê-la trocado).
+    await auth.updateUser(p.uid, { password: PASSWORD, disabled: false });
   } catch (err: any) {
     if (err?.code !== 'auth/user-not-found') throw err;
     await auth.createUser({ uid: p.uid, email: p.email, password: PASSWORD, displayName: p.name, emailVerified: true });
