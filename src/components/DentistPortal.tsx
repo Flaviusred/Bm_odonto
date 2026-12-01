@@ -148,6 +148,20 @@ export function DentistPortal({
     ? appointments.find(appointment => appointment.id === appointmentDetail.apt.id) || appointmentDetail.apt
     : null;
 
+  // Clique num aviso do sino: abre o agendamento correspondente (para concluir ou registrar falta)
+  // e marca o aviso como lido.
+  const openNotification = (n: { id: string; appointmentId?: string | null }) => {
+    if (!n.appointmentId) return;
+    toggleNotificationsPanel?.();
+    removeNotification?.(n.id);
+    const apt = appointments.find(a => a.id === n.appointmentId);
+    if (!apt) {
+      toast.error('Este agendamento não foi encontrado (pode ter sido excluído).');
+      return;
+    }
+    openAppointmentDetail(apt);
+  };
+
   const openAppointmentDetail = (apt: Appointment) => {
     setAppointmentDetail({ apt, patient: patients.find(p => p.id === apt.patientId) || null });
   };
@@ -536,10 +550,23 @@ export function DentistPortal({
                       <div className="h-8 w-8 rounded-lg bg-emerald-50 flex items-center justify-center text-emerald-600">
                         <Calendar className="h-4 w-4" />
                       </div>
-                      <div className="flex-1">
-                        <div className="text-sm font-medium text-zinc-900">{n.message}</div>
-                        <div className="text-xs text-zinc-400">{n.createdAt ? new Date(n.createdAt).toLocaleString('pt-BR') : ''}</div>
-                      </div>
+                      {n.appointmentId ? (
+                        <button
+                          type="button"
+                          className="flex-1 text-left rounded-md -mx-1 px-1 hover:bg-zinc-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                          onClick={() => openNotification(n)}
+                          title="Abrir agendamento"
+                        >
+                          <div className="text-sm font-medium text-zinc-900">{n.message}</div>
+                          <div className="text-xs text-zinc-400">{n.createdAt ? new Date(n.createdAt).toLocaleString('pt-BR') : ''}</div>
+                          <div className="text-xs font-medium text-emerald-600 mt-0.5">Abrir agendamento →</div>
+                        </button>
+                      ) : (
+                        <div className="flex-1">
+                          <div className="text-sm font-medium text-zinc-900">{n.message}</div>
+                          <div className="text-xs text-zinc-400">{n.createdAt ? new Date(n.createdAt).toLocaleString('pt-BR') : ''}</div>
+                        </div>
+                      )}
                       <div className="flex flex-col items-end gap-1">
                         <button className="text-xs text-zinc-500 hover:text-zinc-800" onClick={() => removeNotification?.(n.id)}>Marcar como lida</button>
                       </div>

@@ -60,7 +60,9 @@ if (!getApps().length) {
   } else {
     // Attempt ADC (e.g., GOOGLE_APPLICATION_CREDENTIALS pointing to file)
     console.log('No explicit service account provided — attempting Application Default Credentials (ADC).');
-    initializeApp({ projectId: firebaseConfig.projectId });
+    // No emulador (modo teste), usa o projeto do emulador em vez do projeto real.
+    const emulatorProject = process.env.FIRESTORE_EMULATOR_HOST ? process.env.GCLOUD_PROJECT : '';
+    initializeApp({ projectId: emulatorProject || firebaseConfig.projectId });
   }
 }
 

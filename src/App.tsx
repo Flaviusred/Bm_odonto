@@ -321,23 +321,19 @@ export default function App() {
   };
 
   const toggleNotificationsPanel = () => {
-    setIsNotificationsOpen(prev => {
-      const next = !prev;
-      if (next) {
-        // Opening: merge cached persisted notifications with current state without showing toasts
-        setNotifications(current => {
-          const cached = notificationsCacheRef.current.map(n => ({ ...n, showAsToast: false }));
-          const combined = [...cached, ...current.map(n => ({ ...n, showAsToast: false }))];
-          // dedupe by id
-          const map = new Map<string, NotificationItem>();
-          combined.forEach(n => map.set(n.id, n));
-          const result = Array.from(map.values()).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-          return result;
-        });
-        notificationsCacheRef.current = [];
-      }
-      return next;
-    });
+    const opening = !isNotificationsOpen;
+    if (opening) {
+      // Abrindo: junta os avisos em cache com a lista atual, sem exibir toasts. O cache é lido AQUI,
+      // antes de ser esvaziado; antes, a leitura ficava para depois e a lista abria vazia.
+      const cached = notificationsCacheRef.current.map(n => ({ ...n, showAsToast: false }));
+      notificationsCacheRef.current = [];
+      setNotifications(current => {
+        const map = new Map<string, NotificationItem>();
+        [...cached, ...current.map(n => ({ ...n, showAsToast: false }))].forEach(n => map.set(n.id, n));
+        return Array.from(map.values()).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+      });
+    }
+    setIsNotificationsOpen(opening);
   };
 
   // Firestore Real-time Sync — reactivo ao estado de autenticação do Firebase
@@ -1684,7 +1680,14 @@ export default function App() {
         // First snapshot: cache persisted notifications and avoid showing toasts immediately.
         if (!notificationsInitializedRef.current) {
           notificationsInitializedRef.current = true;
-          notificationsCacheRef.current = docs.map(d => ({ ...d, showAsToast: false }));
+          // Avisos já gravados vão direto para a lista (sem toast), para aparecerem ao abrir o sino.
+          const persisted = docs.map(d => ({ ...d, showAsToast: false }));
+          setNotifications(prev => {
+            const map = new Map<string, NotificationItem>();
+            [...persisted, ...prev].forEach(n => map.set(n.id, n));
+            return Array.from(map.values()).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+          });
+          notificationsCacheRef.current = [];
           setUnseenCount(docs.filter(x => !x.read).length);
           if (user.role === 'dentist') setSuppressInitialToasts(true);
           if (user.role === 'dentist') {
