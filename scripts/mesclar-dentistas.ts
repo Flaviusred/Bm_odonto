@@ -19,6 +19,7 @@
  */
 import dotenv from 'dotenv';
 import { initializeApp, cert, applicationDefault } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, type DocumentReference } from 'firebase-admin/firestore';
 import { randomUUID } from 'crypto';
 import fs from 'fs';
@@ -30,6 +31,8 @@ const arg = (name: string) => (process.argv.find((a) => a.startsWith(`--${name}=
 const FROM = arg('de').trim();
 const TO = arg('para').trim();
 const APPLY = process.argv.includes('--apply');
+// Quando os dois cadastros têm contas de login diferentes: qual fica (a que a pessoa usa).
+const LOGIN_CHOICE = arg('login').trim().toLowerCase(); // 'sai' | 'fica'
 const IS_EMULATOR = Boolean(process.env.FIRESTORE_EMULATOR_HOST);
 
 const clientConfig = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'firebase-applet-config.json'), 'utf-8'));
@@ -65,7 +68,23 @@ const main = async () => {
   const to = toSnap.data() || {};
   const fromAuth = String(from.authUid || fromUserSnap.data()?.authUid || '');
   const toAuth = String(to.authUid || toUserSnap.data()?.authUid || '');
-  const finalAuth = toAuth || fromAuth;
+  const loginsDiffer = !!fromAuth && !!toAuth && fromAuth !== toAuth;
+  if (LOGIN_CHOICE && !['sai', 'fica'].includes(LOGIN_CHOICE)) throw new Error('Use --login=sai ou --login=fica.');
+  const finalAuth = loginsDiffer ? (LOGIN_CHOICE === 'sai' ? fromAuth : LOGIN_CHOICE === 'fica' ? toAuth : '') : (toAuth || fromAuth);
+
+  const describeLogin = async (uid: string) => {
+    if (!uid) return 'sem login';
+    try {
+      const u = await getAuth(app).getUser(uid);
+      // E-mail completo: a saída só aparece no terminal de quem administra (não vai para log) e é
+      // necessária para identificar qual conta a pessoa usa.
+      const email = String(u.email || '');
+      const last = u.metadata.lastSignInTime ? new Date(u.metadata.lastSignInTime).toLocaleString('pt-BR', { timeZone: 'America/Fortaleza' }) : 'nunca';
+      return `conta ${email || '(sem e-mail)'} | último acesso: ${last}${u.disabled ? ' | DESATIVADA' : ''}`;
+    } catch {
+      return 'conta de login não existe mais';
+    }
+  };
 
   const [apts, trts, fromScheds, toScheds] = await Promise.all([
     db.collection('appointments').where('dentistId', '==', FROM).get(),
@@ -80,25 +99,29 @@ const main = async () => {
   const deleteFromUser = fromUserSnap.exists && !fromUserIsLoginProfile;
 
   console.log(`\n${APPLY ? 'APLICANDO' : 'SIMULAÇÃO (nada será alterado)'}`);
-  console.log(`   SAI : ${from.name || FROM} (id ${FROM}) | login vinculado: ${fromAuth ? 'sim' : 'não'}`);
-  console.log(`   FICA: ${to.name || TO} (id ${TO}) | login vinculado: ${toAuth ? 'sim' : 'não'}`);
+  console.log(`   SAI : ${from.name || FROM} (id ${FROM}) | ${await describeLogin(fromAuth)}`);
+  console.log(`   FICA: ${to.name || TO} (id ${TO}) | ${await describeLogin(toAuth)}`);
   console.log(`\n   Agendamentos a transferir: ${apts.size}`);
   console.log(`   Tratamentos a transferir:  ${trts.size}`);
   console.log(moveSchedules
     ? `   Horários de atendimento a transferir: ${fromScheds.size}`
     : `   Horários de atendimento do cadastro que SAI a APAGAR (o que fica já tem ${toScheds.size}): ${fromScheds.size}`);
   if (!toAuth && fromAuth) console.log('   O vínculo de login do cadastro que sai passa para o que fica.');
-  if (toAuth && fromAuth && toAuth !== fromAuth) {
-    console.log('   ATENÇÃO: os dois cadastros têm logins DIFERENTES. Fica o login do cadastro que fica;');
-    console.log('   a conta de login do cadastro que sai continua existindo, mas sem perfil de dentista.');
+  if (loginsDiffer) {
+    console.log('\n   ATENÇÃO: os dois cadastros têm contas de login DIFERENTES. Escolha a que a pessoa USA');
+    console.log('   (veja o último acesso acima) com --login=sai ou --login=fica.');
+    if (finalAuth) console.log(`   Escolhida: login do cadastro que ${LOGIN_CHOICE.toUpperCase()}. Ele passa a valer no cadastro que fica e em todos os agendamentos desse dentista.`);
   }
   console.log(`   Depois: apagar o cadastro de dentista dentists/${FROM}${deleteFromUser ? ` e o perfil users/${FROM}` : ''}.`);
   if (fromUserIsLoginProfile) console.log(`   O perfil de login users/${FROM} é MANTIDO (é a conta com que a pessoa entra no sistema).`);
 
   if (!APPLY) {
-    console.log('\nPara aplicar, rode o mesmo comando com --apply no final.\n');
+    console.log(loginsDiffer && !finalAuth
+      ? '\nEscolha o login (--login=sai ou --login=fica), simule de novo e depois aplique com --apply.\n'
+      : '\nPara aplicar, rode o mesmo comando com --apply no final.\n');
     return;
   }
+  if (loginsDiffer && !finalAuth) throw new Error('Os cadastros têm logins diferentes: informe --login=sai ou --login=fica.');
 
   await commitInBatches([
     ...apts.docs.map((d) => (b: FirebaseFirestore.WriteBatch) => b.update(d.ref, { dentistId: TO, ...(finalAuth ? { dentistAuthUid: finalAuth } : {}) })),
@@ -107,7 +130,15 @@ const main = async () => {
   ]);
   // O cadastro que fica passa a ter o vínculo de login (necessário para o Portal do Dentista e os avisos).
   if (finalAuth && to.authUid !== finalAuth) await toSnap.ref.set({ authUid: finalAuth }, { merge: true });
-  if (finalAuth && toUserSnap.exists && !toUserSnap.data()?.authUid) await toUserSnap.ref.set({ authUid: finalAuth }, { merge: true });
+  if (finalAuth && toUserSnap.exists && toUserSnap.data()?.authUid !== finalAuth && TO !== toUserSnap.data()?.authUid) {
+    await toUserSnap.ref.set({ authUid: finalAuth }, { merge: true });
+  }
+  // Todos os agendamentos do cadastro que fica passam a apontar para o login escolhido (avisos).
+  if (finalAuth) {
+    const toApts = await db.collection('appointments').where('dentistId', '==', TO).get();
+    await commitInBatches(toApts.docs.filter((d) => d.data()?.dentistAuthUid !== finalAuth)
+      .map((d) => (b: FirebaseFirestore.WriteBatch) => b.update(d.ref, { dentistAuthUid: finalAuth })));
+  }
   await fromSnap.ref.delete();
   if (deleteFromUser) await fromUserSnap.ref.delete();
   // Perfil de login mantido: aponta para o cadastro de dentista que fica.
