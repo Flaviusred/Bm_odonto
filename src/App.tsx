@@ -13,6 +13,7 @@ import { PatientPortal } from './components/PatientPortal';
 import { DentistPortal } from './components/DentistPortal';
 import { ProfileEditModal } from './components/ProfileEditModal';
 import { ChangePasswordModal } from './components/ChangePasswordModal';
+import { NotificationBell } from './components/NotificationBell';
 import { InventoryManager } from './components/InventoryManager';
 import { AnnouncementManager } from './components/AnnouncementManager';
 import { AnnouncementBanner } from './components/AnnouncementBanner';
@@ -220,6 +221,8 @@ export default function App() {
   const notificationsCacheRef = React.useRef<NotificationItem[]>([]);
   const notificationsInitializedRef = React.useRef(false);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
+  // Agendamento a destacar na Agenda (clique num aviso do sino da equipe).
+  const [focusAppointmentId, setFocusAppointmentId] = useState<string | null>(null);
   const [reminderSettings, setReminderSettings] = useState({
     emailReminders: true,
     reminderHoursBefore: 24
@@ -2769,6 +2772,29 @@ export default function App() {
             />
           ) : (
             <>
+              {/* Sino de avisos da equipe (ex.: admin que também atende como dentista). */}
+              {(notifications.some(n => !!n.appointmentId) || unseenCount > 0) && (
+                <div className="flex justify-end px-4 lg:px-8 pt-4">
+                  <NotificationBell
+                    notifications={notifications.filter(n => !!n.appointmentId)}
+                    unseenCount={unseenCount}
+                    isOpen={isNotificationsOpen}
+                    onToggle={toggleNotificationsPanel}
+                    onMarkAllRead={async () => { await markAllNotificationsRead(); setUnseenCount(0); }}
+                    onMarkRead={(id) => removeNotification(id)}
+                    onOpenAppointment={(n) => {
+                      toggleNotificationsPanel();
+                      removeNotification(n.id);
+                      if (!appointments.some(a => a.id === n.appointmentId)) {
+                        toast.error('Este agendamento não foi encontrado (pode ter sido excluído).');
+                        return;
+                      }
+                      setFocusAppointmentId(n.appointmentId || null);
+                      setActiveTab('appointments');
+                    }}
+                  />
+                </div>
+              )}
               {activeTab === 'dashboard' && (
                 <Dashboard
                   patients={patients}
@@ -2914,6 +2940,8 @@ export default function App() {
                   onDeleteAppointment={deleteAppointment}
                   onAddTreatment={addTreatment}
                   initialDentistId={selectedDentistId}
+                  focusAppointmentId={focusAppointmentId}
+                  onFocusHandled={() => setFocusAppointmentId(null)}
                 />
               )}
               {activeTab === 'dentist-schedules' && (

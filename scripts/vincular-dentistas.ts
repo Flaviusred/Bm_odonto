@@ -26,6 +26,10 @@ import path from 'path';
 dotenv.config();
 
 const APPLY = process.argv.includes('--apply');
+// Cadastros de dentista que podem ser vinculados a uma conta de ADMINISTRADOR (pessoa que é admin e
+// também atende como dentista). Ex.: --permitir-admin=ID_DO_DENTISTA (vários separados por vírgula).
+const ALLOW_ADMIN = new Set(((process.argv.find((a) => a.startsWith('--permitir-admin=')) || '').split('=')[1] || '')
+  .split(',').map((x) => x.trim()).filter(Boolean));
 const IS_EMULATOR = Boolean(process.env.FIRESTORE_EMULATOR_HOST);
 const clientConfig = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'firebase-applet-config.json'), 'utf-8'));
 const databaseId = String(clientConfig.firestoreDatabaseId || '').trim();
@@ -77,11 +81,13 @@ const main = async () => {
       for (const [candidate, source] of candidates) {
         if (!(await authUserExists(candidate))) continue;
         const role = usersById.get(candidate)?.role;
-        if (role && role !== 'dentist') {
-          console.log(`   ! ${name}: a conta encontrada por ${source} pertence a um perfil "${role}" — NÃO vinculado`);
+        const adminAllowed = role === 'admin' && ALLOW_ADMIN.has(doc.id);
+        if (role && role !== 'dentist' && !adminAllowed) {
+          console.log(`   ! ${name}: a conta encontrada por ${source} pertence a um perfil "${role}" — NÃO vinculado`
+            + (role === 'admin' ? ` (se for a mesma pessoa, use --permitir-admin=${doc.id})` : ''));
           continue;
         }
-        uid = candidate; how = `encontrado por ${source}`;
+        uid = candidate; how = `encontrado por ${source}${adminAllowed ? ' (conta de administrador, permitida)' : ''}`;
         break;
       }
     }
@@ -91,7 +97,7 @@ const main = async () => {
       continue;
     }
     const isNew = !d.authUid;
-    console.log(`   ${isNew ? '→' : '✓'} ${name}: ${how}${isNew ? ' — será vinculado' : ''} | agendamentos sem vínculo: ${missingApts.length} de ${myApts.length}`);
+    console.log(`   ${isNew ? '→' : '✓'} ${name} [id ${doc.id}]: ${how}${isNew ? ' — será vinculado' : ''} | agendamentos sem vínculo: ${missingApts.length} de ${myApts.length}`);
     if (APPLY) {
       if (isNew) await doc.ref.set({ authUid: uid }, { merge: true });
       for (let i = 0; i < missingApts.length; i += 400) {

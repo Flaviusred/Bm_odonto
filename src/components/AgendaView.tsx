@@ -31,6 +31,9 @@ interface AgendaViewProps {
     date: string;
   }) => Promise<void>;
   initialDentistId?: string;
+  /** Agendamento a destacar (ex.: clique num aviso do sino). */
+  focusAppointmentId?: string | null;
+  onFocusHandled?: () => void;
 }
 
 export function AgendaView({
@@ -45,6 +48,8 @@ export function AgendaView({
   onDeleteAppointment,
   onAddTreatment,
   initialDentistId = 'all',
+  focusAppointmentId = null,
+  onFocusHandled,
 }: AgendaViewProps) {
   const [view, setView] = useState<'day' | 'week' | 'month'>('month');
   const [displayMode, setDisplayMode] = useState<'list' | 'calendar'>('list');
@@ -52,6 +57,23 @@ export function AgendaView({
   const [currentDate, setCurrentDate] = useState(new Date());
   const [expandedMobileDay, setExpandedMobileDay] = useState<number | null>(null);
   const [hidePast, setHidePast] = useState(true);
+  const [highlightedId, setHighlightedId] = useState<string | null>(null);
+
+  // Clique num aviso: mostra a lista do dia do agendamento, do dentista dele, com o item destacado.
+  useEffect(() => {
+    if (!focusAppointmentId) return;
+    const apt = appointments.find(a => a.id === focusAppointmentId);
+    if (!apt) return; // ainda carregando; tenta de novo quando a lista chegar
+    setDisplayMode('list');
+    setView('day');
+    setCurrentDate(parseDate(apt.date));
+    setSelectedDentistId(apt.dentistId || 'all');
+    setHidePast(false);
+    setHighlightedId(apt.id);
+    onFocusHandled?.();
+    setTimeout(() => document.getElementById(`apt-${apt.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 300);
+    setTimeout(() => setHighlightedId(null), 6000);
+  }, [focusAppointmentId, appointments]);
 
   /** Retorna true se a data+hora do agendamento já passou */
   const isPastApt = (apt: Appointment): boolean => {
@@ -626,9 +648,11 @@ export function AgendaView({
               {filteredAppointments.map(apt => (
                 <div 
                   key={apt.id} 
+                  id={`apt-${apt.id}`}
                   className={cn(
                     "p-3 sm:p-4 bg-white rounded-xl border border-zinc-100 border-l-4 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 transition-all hover:shadow-md",
-                    statusBorderColors[apt.status]
+                    statusBorderColors[apt.status],
+                    highlightedId === apt.id && "ring-2 ring-amber-400 bg-amber-50"
                   )}
                 >
                   <div className="flex-1 min-w-0 w-full">

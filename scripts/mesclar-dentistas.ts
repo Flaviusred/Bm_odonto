@@ -74,6 +74,10 @@ const main = async () => {
     db.collection('schedules').where('dentistId', '==', TO).get(),
   ]);
   const moveSchedules = toScheds.empty;
+  // Se o ID do cadastro que sai é o próprio ID da conta de login (users/{authUid}), esse perfil de
+  // usuário é o que permite a pessoa entrar no sistema: ele é MANTIDO (só o cadastro de dentista sai).
+  const fromUserIsLoginProfile = fromUserSnap.exists && [fromAuth, toAuth, finalAuth].includes(FROM);
+  const deleteFromUser = fromUserSnap.exists && !fromUserIsLoginProfile;
 
   console.log(`\n${APPLY ? 'APLICANDO' : 'SIMULAÇÃO (nada será alterado)'}`);
   console.log(`   SAI : ${from.name || FROM} (id ${FROM}) | login vinculado: ${fromAuth ? 'sim' : 'não'}`);
@@ -88,7 +92,8 @@ const main = async () => {
     console.log('   ATENÇÃO: os dois cadastros têm logins DIFERENTES. Fica o login do cadastro que fica;');
     console.log('   a conta de login do cadastro que sai continua existindo, mas sem perfil de dentista.');
   }
-  console.log(`   Depois: apagar dentists/${FROM}${fromUserSnap.exists ? ` e users/${FROM}` : ''}.`);
+  console.log(`   Depois: apagar o cadastro de dentista dentists/${FROM}${deleteFromUser ? ` e o perfil users/${FROM}` : ''}.`);
+  if (fromUserIsLoginProfile) console.log(`   O perfil de login users/${FROM} é MANTIDO (é a conta com que a pessoa entra no sistema).`);
 
   if (!APPLY) {
     console.log('\nPara aplicar, rode o mesmo comando com --apply no final.\n');
@@ -100,12 +105,13 @@ const main = async () => {
     ...trts.docs.map((d) => (b: FirebaseFirestore.WriteBatch) => b.update(d.ref, { dentistId: TO })),
     ...fromScheds.docs.map((d) => (b: FirebaseFirestore.WriteBatch) => (moveSchedules ? b.update(d.ref, { dentistId: TO }) : b.delete(d.ref as DocumentReference))),
   ]);
-  if (!toAuth && fromAuth) {
-    await toSnap.ref.set({ authUid: fromAuth }, { merge: true });
-    if (toUserSnap.exists) await toUserSnap.ref.set({ authUid: fromAuth }, { merge: true });
-  }
+  // O cadastro que fica passa a ter o vínculo de login (necessário para o Portal do Dentista e os avisos).
+  if (finalAuth && to.authUid !== finalAuth) await toSnap.ref.set({ authUid: finalAuth }, { merge: true });
+  if (finalAuth && toUserSnap.exists && !toUserSnap.data()?.authUid) await toUserSnap.ref.set({ authUid: finalAuth }, { merge: true });
   await fromSnap.ref.delete();
-  if (fromUserSnap.exists) await fromUserSnap.ref.delete();
+  if (deleteFromUser) await fromUserSnap.ref.delete();
+  // Perfil de login mantido: aponta para o cadastro de dentista que fica.
+  if (fromUserIsLoginProfile) await fromUserSnap.ref.set({ legacyId: TO }, { merge: true });
   const logId = randomUUID().replace(/-/g, '').substring(0, 9);
   await db.collection('audit_logs').doc(logId).set({
     id: logId, userId: 'script', userName: 'Script de manutenção', action: 'Exclusão', entityType: 'dentist', entityId: FROM,
