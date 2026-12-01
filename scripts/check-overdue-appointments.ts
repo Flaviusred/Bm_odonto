@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cert, getApps, initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
+import { FINALIZED_STATUSES, parseAppointmentDateTime } from './lib/appointments';
 
 type AppointmentStatus = 'Agendado' | 'Confirmado' | 'Cancelado' | 'Concluído' | 'Bloqueado' | 'scheduled' | 'confirmed' | 'cancelled' | 'completed' | 'blocked';
 
@@ -25,14 +26,6 @@ interface NotificationRecord {
   appointmentId?: string | null;
 }
 
-const FINALIZED_STATUSES = new Set<AppointmentStatus | string>([
-  'completed',
-  'Concluído',
-  'cancelled',
-  'Cancelado',
-  'blocked',
-  'Bloqueado',
-]);
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -73,26 +66,6 @@ if (!getApps().length) {
 
 const db = getFirestore(undefined, firebaseConfig.firestoreDatabaseId || '(default)');
 
-function parseAppointmentDateTime(date: string, time: string): Date {
-  let day: number;
-  let month: number;
-  let year: number;
-
-  if (date.includes('/')) {
-    const [dayPart, monthPart, yearPart] = date.split('/');
-    day = Number(dayPart);
-    month = Number(monthPart) - 1;
-    year = Number(yearPart);
-  } else {
-    const [yearPart, monthPart, dayPart] = date.split('-');
-    year = Number(yearPart);
-    month = Number(monthPart) - 1;
-    day = Number(dayPart);
-  }
-
-  const [hours, minutes] = time.split(':').map(Number);
-  return new Date(year, month, day, hours, minutes, 0, 0);
-}
 
 function buildNotificationPayload(userId: string, appointmentId: string, patientName: string, time: string): { userId: string; message: string; type: NotificationType; appointmentId: string; createdAt: number; read: boolean } {
   return {
