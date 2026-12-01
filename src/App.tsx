@@ -230,6 +230,13 @@ export default function App() {
   const getAuthUidForUserId = (id: string): string | undefined => {
     const u = users.find(x => x.id === id) as any;
     if (u && u.authUid) return u.authUid;
+    // Dentista: o vínculo com o login pode estar só no cadastro de dentista. Sem isso, o agendamento
+    // ficava sem dentistAuthUid e o dentista nunca recebia avisos de atendimento pendente.
+    const d = dentists.find(x => x.id === id) as any;
+    if (d && d.authUid) return d.authUid;
+    // Perfil migrado: users/{authUid} guarda o ID antigo em legacyId.
+    const migrated = users.find(x => (x as any).legacyId === id && (x as any).authUid) as any;
+    if (migrated) return migrated.authUid;
     const p = patients.find(x => x.id === id) as any;
     if (p && p.authUid) return p.authUid;
     return undefined;
