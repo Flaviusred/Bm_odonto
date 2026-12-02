@@ -176,6 +176,21 @@ console (F12) avisos `Content Security Policy` sobre o que seria bloqueado.
 Depois de alguns dias sem esses avisos, ative o bloqueio adicionando ao `.env` do servidor
 `CSP_MODE=enforce` e reiniciando o serviço. Se algo parar de funcionar, remova a linha e reinicie.
 
+## Logs do servidor (produção)
+
+| O quê | Onde |
+|---|---|
+| Saída do servidor (serviço `bm-odonto`) | `/var/log/bm-odonto.log` (definido em `StandardOutput`/`StandardError` do serviço) |
+| Rotina de avisos de agendamentos pendentes (cron) | `/var/log/bm-odonto-pendentes.log` |
+| Depuração de envio de e-mail | `tmp/email-debug.log` na pasta do projeto (renova ao passar de 5 MB) |
+
+- Rotação: `/etc/logrotate.d/bm-odonto` (semanal ou acima de 50 MB, 12 cópias compactadas). Arquivos
+  legíveis só pelo root (`chmod 640`).
+- Os logs não registram dados pessoais: e-mails e CPF/matrícula aparecem mascarados.
+- Acompanhar ao vivo: `tail -f /var/log/bm-odonto.log`
+- O serviço roda como o usuário `bm_odonto`; arquivos que ele grava (`data.json`, `tmp/`) precisam
+  pertencer a esse usuário (`chown bm_odonto:bm_odonto`).
+
 ## Variáveis de ambiente
 
 Crie um arquivo `.env` na raiz com as seguintes variáveis:
