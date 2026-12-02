@@ -1632,6 +1632,9 @@ export default function App() {
   // Limpa notificações persistidas de atraso quando o agendamento é concluído, cancelado ou removido.
   useEffect(() => {
     if (user?.role !== 'dentist') return;
+    // Só depois de os agendamentos carregarem: antes disso, "agendamento não encontrado" marcaria como
+    // lido um aviso ainda pendente. (A rotina do servidor também faz essa limpeza para todos.)
+    if (!collectionsInitializedRef.current['appointments']) return;
 
     notifications
       .filter(notification => notification.appointmentId && notification.message.startsWith('Agendamento pendente:'))
