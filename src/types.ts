@@ -11,6 +11,7 @@ export interface User {
   cpf?: string;
   phone?: string;
   isActive?: boolean;
+  unitIds?: string[]; // Unidades em que atua (dentista/atendente)
 }
 
 export type PatientType = 'cbmpb' | 'security' | 'civil';
@@ -55,6 +56,7 @@ export interface Dentist {
   isActive: boolean;
   password?: string;
   authUid?: string;
+  unitIds?: string[]; // Unidades em que atende
 }
 
 export interface Attendant {
@@ -66,6 +68,7 @@ export interface Attendant {
   isActive: boolean;
   password?: string;
   authUid?: string;
+  unitIds?: string[]; // Unidades em que trabalha
 }
 
 export interface Appointment {
@@ -92,6 +95,7 @@ export interface Appointment {
   googleEventId?: string;
   patientAuthUid?: string | null;
   dentistAuthUid?: string | null;
+  unitId?: string; // Unidade do atendimento
 }
 
 import type { ProcedureType } from './constants';
@@ -112,6 +116,7 @@ export interface Treatment {
   date: string;
   createdAt: string;
   patientAuthUid?: string | null;
+  unitId?: string;
 }
 
 export interface PatientDocument {
@@ -133,6 +138,7 @@ export interface InventoryItem {
   unit: string;
   category: string;
   lastUpdated: string;
+  unitId?: string;
 }
 
 export interface InventoryMovement {
@@ -146,6 +152,7 @@ export interface InventoryMovement {
   date: string;
   userId: string;
   userName: string;
+  unitId?: string;
 }
 
 export interface Announcement {
@@ -157,6 +164,7 @@ export interface Announcement {
   targetRoles: UserRole[];
   createdAt: string;
   active: boolean;
+  unitId?: string;
 }
 
 export interface DentistSchedule {
@@ -166,6 +174,15 @@ export interface DentistSchedule {
   startTime: string;
   endTime: string;
   slotDuration: number; // in minutes
+  unitId?: string;
+}
+
+export interface Unit {
+  id: string;
+  name: string;
+  city?: string;
+  isActive: boolean;
+  createdAt: string;
 }
 
 export interface AuditLog {

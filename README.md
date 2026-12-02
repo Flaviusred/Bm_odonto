@@ -326,3 +326,19 @@ Administradores, atendentes e dentistas podem excluir documentos após confirma�
 Permissões extras podem ser atribuídas individualmente a dentistas e atendentes pelo administrador.
 
 Na ficha do dentista, **Nova Senha** atualiza a conta vinculada na gestão de usuários pelo mesmo endpoint administrativo de autenticação. A senha é exibida para cópia somente após a confirmação da API; ela não é enviada por e-mail. A operação requer uma sessão de administrador e um usuário de dentista vinculado.
+
+## Múltiplas unidades — fase 1
+
+Cada agendamento, tratamento, horário, item/movimentação de estoque e aviso guarda a unidade
+(`unitId`); dentistas e atendentes guardam as unidades em que atuam (`unitIds`). Pacientes e
+prontuários são compartilhados. Nesta fase só existe a unidade principal (`units/principal`) e
+nada muda na tela.
+
+Migração dos dados existentes (simula por padrão; pode rodar mais de uma vez):
+
+```bash
+GOOGLE_APPLICATION_CREDENTIALS=/etc/bm_odonto/service-account.json npm run unidades:simular
+GOOGLE_APPLICATION_CREDENTIALS=/etc/bm_odonto/service-account.json npm run unidades:aplicar -- --nome="Nome da Unidade"
+```
+
+No modo de teste (com `npm run dev:emulador` aberto em outro terminal): `npm run unidades:emulador -- --aplicar`.
