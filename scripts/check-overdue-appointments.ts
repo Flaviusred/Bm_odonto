@@ -83,9 +83,40 @@ function buildNotificationPayload(userId: string, appointmentId: string, patient
 // --simular: só mostra quantos avisos seriam criados, sem gravar nada.
 const DRY_RUN = process.argv.includes('--simular') || process.argv.includes('--dry-run');
 
+// Marca como lidos os avisos "Agendamento pendente" cujo atendimento já foi resolvido (concluído,
+// cancelado, falta, bloqueado), remarcado para o futuro ou excluído — o sino mostra só o que está pendente.
+async function markResolvedNotificationsRead(now: Date, appointmentsSnap: FirebaseFirestore.QuerySnapshot): Promise<void> {
+  const byId = new Map(appointmentsSnap.docs.map((d) => [d.id, d.data() as AppointmentRecord]));
+  const unreadSnap = await db.collection('notifications').where('read', '==', false).get();
+  const stale = unreadSnap.docs.filter((doc) => {
+    const n = doc.data() as NotificationRecord & { message?: string };
+    if (!n.appointmentId || !String(n.message || '').startsWith('Agendamento pendente:')) return false;
+    const apt = byId.get(n.appointmentId);
+    if (!apt) return true;
+    if (apt.status && FINALIZED_STATUSES.has(apt.status)) return true;
+    try {
+      return !!apt.date && !!apt.time && parseAppointmentDateTime(apt.date, apt.time) >= now;
+    } catch {
+      return false;
+    }
+  });
+  if (stale.length === 0) return;
+  if (DRY_RUN) {
+    console.log(`[SIMULAÇÃO] ${stale.length} aviso(s) de atendimentos já resolvidos seriam marcados como lidos.`);
+    return;
+  }
+  for (let i = 0; i < stale.length; i += 400) {
+    const batch = db.batch();
+    stale.slice(i, i + 400).forEach((doc) => batch.update(doc.ref, { read: true }));
+    await batch.commit();
+  }
+  console.log(`${stale.length} aviso(s) de atendimentos já resolvidos marcados como lidos.`);
+}
+
 async function run(): Promise<void> {
   const now = new Date();
   const appointmentsSnap = await db.collection('appointments').get();
+  await markResolvedNotificationsRead(now, appointmentsSnap);
 
   const overdueAppointments = appointmentsSnap.docs.filter((appointmentDoc) => {
     const appointment = appointmentDoc.data() as AppointmentRecord;
