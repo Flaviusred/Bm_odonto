@@ -176,6 +176,21 @@ console (F12) avisos `Content Security Policy` sobre o que seria bloqueado.
 Depois de alguns dias sem esses avisos, ative o bloqueio adicionando ao `.env` do servidor
 `CSP_MODE=enforce` e reiniciando o serviço. Se algo parar de funcionar, remova a linha e reinicie.
 
+## Logs do servidor (produção)
+
+| O quê | Onde |
+|---|---|
+| Saída do servidor (serviço `bm-odonto`) | `/var/log/bm-odonto.log` (definido em `StandardOutput`/`StandardError` do serviço) |
+| Rotina de avisos de agendamentos pendentes (cron) | `/var/log/bm-odonto-pendentes.log` |
+| Depuração de envio de e-mail | `tmp/email-debug.log` na pasta do projeto (renova ao passar de 5 MB) |
+
+- Rotação: `/etc/logrotate.d/bm-odonto` (semanal ou acima de 50 MB, 12 cópias compactadas). Arquivos
+  legíveis só pelo root (`chmod 640`).
+- Os logs não registram dados pessoais: e-mails e CPF/matrícula aparecem mascarados.
+- Acompanhar ao vivo: `tail -f /var/log/bm-odonto.log`
+- O serviço roda como o usuário `bm_odonto`; arquivos que ele grava (`data.json`, `tmp/`) precisam
+  pertencer a esse usuário (`chown bm_odonto:bm_odonto`).
+
 ## Variáveis de ambiente
 
 Crie um arquivo `.env` na raiz com as seguintes variáveis:
@@ -311,3 +326,19 @@ Administradores, atendentes e dentistas podem excluir documentos após confirma�
 Permissões extras podem ser atribuídas individualmente a dentistas e atendentes pelo administrador.
 
 Na ficha do dentista, **Nova Senha** atualiza a conta vinculada na gestão de usuários pelo mesmo endpoint administrativo de autenticação. A senha é exibida para cópia somente após a confirmação da API; ela não é enviada por e-mail. A operação requer uma sessão de administrador e um usuário de dentista vinculado.
+
+## Múltiplas unidades — fase 1
+
+Cada agendamento, tratamento, horário, item/movimentação de estoque e aviso guarda a unidade
+(`unitId`); dentistas e atendentes guardam as unidades em que atuam (`unitIds`). Pacientes e
+prontuários são compartilhados. Nesta fase só existe a unidade principal (`units/principal`) e
+nada muda na tela.
+
+Migração dos dados existentes (simula por padrão; pode rodar mais de uma vez):
+
+```bash
+GOOGLE_APPLICATION_CREDENTIALS=/etc/bm_odonto/service-account.json npm run unidades:simular
+GOOGLE_APPLICATION_CREDENTIALS=/etc/bm_odonto/service-account.json npm run unidades:aplicar -- --nome="Nome da Unidade"
+```
+
+No modo de teste (com `npm run dev:emulador` aberto em outro terminal): `npm run unidades:emulador -- --aplicar`.

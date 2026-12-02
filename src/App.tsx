@@ -35,6 +35,7 @@ import { canAccessTab, getDefaultTabForUser, isDentistTab, isPatientTab } from '
 import LoadingOverlay from './components/LoadingOverlay';
 import { subscribe as subscribeLoading, runWithLoading } from './lib/loadingStore';
 import { collection, doc, setDoc, onSnapshot, deleteDoc, updateDoc, getDoc, query, where, deleteField, orderBy, getDocs, writeBatch, runTransaction } from 'firebase/firestore';
+import { DEFAULT_UNIT_ID, withUnit, withUnitIds } from './lib/units';
 import { sendPasswordResetEmail, signInWithEmailAndPassword, signOut, onAuthStateChanged } from 'firebase/auth';
 import { db, auth, createAuthUserWithSecondaryApp, createOrFindAuthUser } from './firebase';
 import { normalizeTreatmentProcedures } from './constants';
@@ -712,11 +713,12 @@ export default function App() {
     });
 
     await runWithLoading(async () => {
-      await setDoc(doc(db, 'users', generatedId), userDoc, { merge: true });
+      await setDoc(doc(db, 'users', generatedId), (payload.role === 'dentist' || payload.role === 'attendant') ? withUnitIds(userDoc) : userDoc, { merge: true });
 
       if (payload.role === 'attendant') {
         await setDoc(doc(db, 'attendants', generatedId), stripUndefinedDeep({
           id: generatedId,
+          unitIds: [DEFAULT_UNIT_ID],
           name: payload.name,
           email: payload.email,
           phone: payload.phone || '',
@@ -731,6 +733,7 @@ export default function App() {
       if (payload.role === 'dentist') {
         await setDoc(doc(db, 'dentists', generatedId), stripUndefinedDeep({
           id: generatedId,
+          unitIds: [DEFAULT_UNIT_ID],
           name: payload.name,
           email: payload.email,
           phone: payload.phone || '',
@@ -1448,7 +1451,7 @@ export default function App() {
       ...(authUid ? { authUid } : {})
     };
     try {
-      await setDoc(doc(db, 'dentists', id), newDentist);
+      await setDoc(doc(db, 'dentists', id), withUnitIds(newDentist));
       
       // Criar usuário correspondente
       const newUser: User = {
@@ -1461,7 +1464,7 @@ export default function App() {
         ...(newDentist.cpf ? { cpf: newDentist.cpf } : {}),
         ...(authUid ? { authUid } : {})
       };
-      await setDoc(doc(db, 'users', id), newUser);
+      await setDoc(doc(db, 'users', id), withUnitIds(newUser));
       
       logAction('Criação', 'dentist', newDentist.id, `Dentista ${newDentist.name} criado.`);
     } catch (error) {
@@ -1550,7 +1553,7 @@ export default function App() {
       ...(authUid ? { authUid } : {})
     };
     try {
-      await setDoc(doc(db, 'attendants', id), newAttendant);
+      await setDoc(doc(db, 'attendants', id), withUnitIds(newAttendant));
       
       // Criar usuário correspondente
       const newUser: User = {
@@ -1562,7 +1565,7 @@ export default function App() {
         phone: newAttendant.phone,
         ...(authUid ? { authUid } : {})
       };
-      await setDoc(doc(db, 'users', id), newUser);
+      await setDoc(doc(db, 'users', id), withUnitIds(newUser));
       
       logAction('Criação', 'attendant', newAttendant.id, `Atendente ${newAttendant.name} criado.`);
     } catch (error) {
@@ -1808,7 +1811,7 @@ export default function App() {
     
     try {
       const batch = writeBatch(db);
-      batch.set(doc(db, 'appointments', id), newApt);
+      batch.set(doc(db, 'appointments', id), withUnit(newApt));
 
       if (data.status !== 'blocked' && data.status !== 'Bloqueado' && dentistAuthUid) {
         const notificationId = safeRandomUUID().replace(/-/g,"").substring(0,9);
@@ -1986,7 +1989,7 @@ export default function App() {
       procedures: normalizeTreatmentProcedures(data),
     };
     try {
-      await setDoc(doc(db, 'treatments', id), newTreatment);
+      await setDoc(doc(db, 'treatments', id), withUnit(newTreatment));
       logAction('Criação', 'treatment', newTreatment.id, `Tratamento ${newTreatment.description} registrado.`);
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, 'treatments');
@@ -2076,7 +2079,7 @@ export default function App() {
         await deleteDoc(doc(db, 'schedules', schedule.id));
       }
       for (const schedule of uniqueSchedules) {
-        await setDoc(doc(db, 'schedules', schedule.id), schedule, { merge: true });
+        await setDoc(doc(db, 'schedules', schedule.id), withUnit(schedule), { merge: true });
       }
       setSchedules(uniqueSchedules);
       logAction('Configuração de Agenda', 'dentist', undefined, 'Os horários de atendimento foram atualizados.');
@@ -2088,7 +2091,7 @@ export default function App() {
   const updateInventory = async (newInventory: InventoryItem[]) => {
     try {
       for (const item of newInventory) {
-        await setDoc(doc(db, 'inventory', item.id), item, { merge: true });
+        await setDoc(doc(db, 'inventory', item.id), withUnit(item), { merge: true });
       }
       logAction('Atualização de Estoque', 'inventory', undefined, 'O estoque foi atualizado.');
     } catch (error) {
@@ -2107,7 +2110,7 @@ export default function App() {
 
   const addMovement = async (movement: InventoryMovement) => {
     try {
-      await setDoc(doc(db, 'movements', movement.id), movement);
+      await setDoc(doc(db, 'movements', movement.id), withUnit(movement));
       
       // Update inventory quantity
       const item = inventory.find(i => i.id === movement.itemId);
@@ -2125,7 +2128,7 @@ export default function App() {
   const updateAnnouncements = async (newAnnouncements: Announcement[]) => {
     try {
       for (const announcement of newAnnouncements) {
-        await setDoc(doc(db, 'announcements', announcement.id), announcement, { merge: true });
+        await setDoc(doc(db, 'announcements', announcement.id), withUnit(announcement), { merge: true });
       }
       logAction('Atualização de Comunicados', 'announcement', undefined, 'Os comunicados foram atualizados.');
     } catch (error) {

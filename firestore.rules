@@ -268,6 +268,13 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // --- Unidades (setores) ---
+    // Todos os usuários autenticados leem (nome da unidade nas telas); só o admin cadastra.
+    match /units/{unitId} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() && isRealAdmin();
+    }
+
     match /settings/{id} {
       allow read: if isSignedIn() && isStaff();
       allow write: if isSignedIn() && isAdmin();
